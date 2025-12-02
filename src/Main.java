@@ -1,142 +1,44 @@
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileReader;
-import java.io.IOException;
-import java.util.Scanner;
-
-// Собственный класс исключения для строки, превышающей 1024 символа
-class TooLongLineException extends RuntimeException {
-    public TooLongLineException(String message) {
-        super(message);
-    }
-}
-
 public class Main {
-    // Константа для максимальной допустимой длины строки
-    private static final int MAX_LINE_LENGTH = 1024;
-
     public static void main(String[] args) {
-        Scanner sc = new Scanner(System.in);
-        int correctFileCount = 0; // Счётчик корректных файлов
+        // Пример строки лога в формате NCSA combined log format
+        String logLine1 = "66.249.66.195 - - [01/Apr/2023:10:00:00 +0300] \"GET /robots.txt HTTP/1.1\" 200 450 \"-\" \"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)\"";
+        String logLine2 = "192.168.1.1 - - [01/Apr/2023:11:30:15 +0300] \"POST /submit.php HTTP/1.1\" 302 120 \"http://mysite.com/\" \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/111.0.0.0 Safari/537.36 Edg/111.0.1661.41\"";
+        String logLine3 = "87.250.250.242 - - [01/Apr/2023:12:00:00 +0300] \"GET /page.html HTTP/1.1\" 200 1500 \"http://yandex.ru/\" \"Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)\"";
 
-        while (true) {
-            System.out.println("Введите путь к файлу:");
-            String path = sc.nextLine(); // Ввод пути с консоли
+        Statistics stats = new Statistics();
 
-            File file = new File(path); // Создаём объект файла
-            boolean fileExists = file.exists(); // Проверяем, существует ли файл
-            boolean isDirectory = file.isDirectory(); // Проверяем, не папка ли это
+        try {
+            LogEntry entry1 = new LogEntry(logLine1);
+            LogEntry entry2 = new LogEntry(logLine2);
+            LogEntry entry3 = new LogEntry(logLine3);
 
-            if (!fileExists) {
-                System.out.println("Ошибка: файл не существует!");
-                continue; // Продолжаем цикл
-            }
+            stats.addEntry(entry1);
+            stats.addEntry(entry2);
+            stats.addEntry(entry3);
 
-            if (isDirectory) {
-                System.out.println("Ошибка: указанный путь ведёт к папке, а не к файлу!");
-                continue; // Продолжаем цикл
-            }
+            // Вывод данных из первого объекта
+            System.out.println("--- Детали первой записи ---");
+            System.out.println("IP: " + entry1.getIpAddress());
+            System.out.println("Время: " + entry1.getDateTime());
+            System.out.println("Метод: " + entry1.getMethod());
+            System.out.println("Размер: " + entry1.getDataSize());
+            System.out.println("ОС: " + entry1.getUserAgent().getOs()); // Googlebot
+            System.out.println("Браузер: " + entry1.getUserAgent().getBrowser()); // Other Browser (логично для бота)
 
-            // Если путь верный и это файл
-            correctFileCount++;
-            System.out.println("Путь указан верно.");
-            System.out.println("Это файл #" + correctFileCount);
+            System.out.println("\n--- Детали второй записи (Edge) ---");
+            System.out.println("ОС: " + entry2.getUserAgent().getOs()); // Windows
+            System.out.println("Браузер: " + entry2.getUserAgent().getBrowser()); // Edge
 
-            // --- Секция чтения файла и обработки статистики ---
+            System.out.println("\n--- Статистика ---");
+            System.out.println("Общий трафик (байты): " + stats.getTotalTraffic());
+            System.out.println("Минимальное время: " + stats.getMinTime());
+            System.out.println("Максимальное время: " + stats.getMaxTime());
 
-            // Переменные для сбора статистики
-            int totalLines = 0;
-            int yandexBotCount = 0; // Счётчик для YandexBot
-            int googleBotCount = 0; // Счётчик для Googlebot
+            double trafficRate = stats.getTrafficRate();
+            System.out.printf("Средний объем трафика в час: %.2f байт/час%n", trafficRate);
 
-            try (FileReader fileReader = new FileReader(path);
-                 BufferedReader reader = new BufferedReader(fileReader)) {
-
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    int length = line.length();
-
-                    // 1. Проверка на превышение максимальной длины
-                    if (length > MAX_LINE_LENGTH) {
-                        throw new TooLongLineException("Строка в файле превышает максимально допустимую длину в " + MAX_LINE_LENGTH + " символов. Длина: " + length);
-                    }
-
-                    // 2. Сбор статистики
-                    totalLines++;
-
-                    // 3. Логика парсинга User-Agent и подсчёта ботов
-
-                    // Предполагаем, что строка User-Agent заключена в последние двойные кавычки в логе.
-                    int lastQuote = line.lastIndexOf('"');
-                    int secondLastQuote = line.lastIndexOf('"', lastQuote - 1);
-                    String userAgentString = (secondLastQuote != -1) ? line.substring(secondLastQuote + 1, lastQuote) : "";
-
-                    // Выделяем часть, находящуюся в первых скобках: (compatible: ...)
-                    int openParen = userAgentString.indexOf('(');
-                    int closeParen = userAgentString.indexOf(')');
-
-                    if (openParen != -1 && closeParen != -1 && closeParen > openParen) {
-                        String firstBrackets = userAgentString.substring(openParen + 1, closeParen);
-
-                        // Разделяем эту часть по точке с запятой
-                        String[] parts = firstBrackets.split(";");
-
-                        if (parts.length >= 2) {
-                            // Берем второй фрагмент, очищаем от пробелов
-                            String fragment = parts[1].trim();
-
-                            // Отделяем часть до слэша
-                            int slashIndex = fragment.indexOf('/');
-                            if (slashIndex != -1) {
-                                fragment = fragment.substring(0, slashIndex).trim();
-                            }
-
-                            // Определяем бота и подсчитываем
-                            if (fragment.equalsIgnoreCase("Googlebot")) {
-                                googleBotCount++;
-                            } else if (fragment.equalsIgnoreCase("YandexBot")) {
-                                yandexBotCount++;
-                            }
-                        }
-                    }
-                }
-
-                // 4. Вывод результатов
-                if (totalLines > 0) {
-                    System.out.println("\nСтатистика файла:");
-                    System.out.println("  - Общее количество строк (запросов): " + totalLines);
-
-                    // Расчет долей
-                    double yandexShare = (double) yandexBotCount / totalLines;
-                    double googleShare = (double) googleBotCount / totalLines;
-
-                    System.out.println("  - Количество запросов от YandexBot: " + yandexBotCount);
-                    System.out.printf("  - Доля запросов от YandexBot: %.2f%%%n", yandexShare * 100);
-
-                    System.out.println("  - Количество запросов от Googlebot: " + googleBotCount);
-                    System.out.printf("  - Доля запросов от Googlebot: %.2f%%%n", googleShare * 100);
-
-                } else {
-                    System.out.println("Файл пуст, статистика не собрана.");
-                }
-
-            } catch (TooLongLineException ex) {
-                // Обработка нашего собственного исключения
-                System.out.println("\nКритическая ошибка чтения файла:");
-                System.out.println("    " + ex.getMessage());
-
-            } catch (IOException ex) {
-                // Обработка исключений ввода/вывода (например, проблемы с чтением)
-                System.out.println("\nОшибка ввода/вывода при работе с файлом:");
-                System.out.println("    " + ex.getMessage());
-            } catch (Exception ex) {
-                // Обработка любых других непредвиденных исключений
-                System.out.println("\nПроизошла непредвиденная ошибка:");
-                System.out.println("    " + ex.getMessage());
-                ex.printStackTrace();
-            }
-
-            System.out.println("\n---"); // Разделитель для следующего ввода
+        } catch (Exception e) {
+            System.err.println("Ошибка при парсинге лога: " + e.getMessage());
         }
     }
 }
